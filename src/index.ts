@@ -76,17 +76,17 @@ const cron = (
   cronString: string,
   inputOptions: InputOptions = {}
 ): Err<Options | CronData, string[]> | Valid<CronData, string[]> => {
+  // The devices have their own rules, the options don't apply to them
+  if (inputOptions.preset === 'lobaro-device-cron') {
+    return checkDeviceCron(cronString)
+  }
+
   // Validate option
   const optionsResult = validateOptions(inputOptions)
   if (optionsResult.isError()) {
     return optionsResult
   }
   const options = optionsResult.getValue()
-
-  // The devices have their own rules, options and overrides don't apply
-  if (options.presetId === 'lobaro-device-cron') {
-    return checkDeviceCron(cronString)
-  }
 
   const cronDataResult = splitCronString(cronString, options)
   if (cronDataResult.isError()) {

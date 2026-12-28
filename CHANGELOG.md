@@ -2,9 +2,9 @@
 
 ## unreleased
 ### Changed
-- The Lobaro Device preset follows the CRON parser of the devices and is checked with its test expressions. Options and overrides do not apply to this preset anymore
-  - Now valid: steps next to `L` (`1/3,L`), `H` with `W` or `L` (`HW`, `HL`), `0` for Sunday, lists of last weekdays (`1L,5L`), names as step (`H/MAY`), offsets above 31 (`L-32`), steps bigger than their range
-  - Now invalid: month `0`, `H` ranges and steps the devices reject (`H/29` or `H(1-28)` for days of month), negative steps, numbers like `1e1`, `0x5` or `+1`, ranges of names that never run (`SAT-SUN`)
+- The Lobaro Device preset follows the CRON parser of the devices and is checked with its test expressions. Overrides do not apply to this preset anymore
+  - Now valid: steps next to `L` (`1/3,L`), `H` with `W` or `L` (`HW`, `HL`), `0` for Sunday, names as step (`H/MAY`), offsets above 31 (`L-32`), steps bigger than their range
+  - Now invalid: month `0`, `H` ranges and steps the devices reject (`H/29` or `H(1-28)` for days of month), negative steps, numbers like `1e1`, `0x5` or `+1`, ranges of names that do not run as meant (`SAT-SUN`), expressions with more than 255 characters
 
 ## 1.2.1 (2025-08-20)
 ### Changed

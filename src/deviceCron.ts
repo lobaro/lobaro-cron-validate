@@ -6,10 +6,14 @@ import { err, Err, valid, Valid } from './result'
  * the devices, a fork of https://github.com/staticlibs/ccronexpr, instead of
  * the options of the other presets.
  *
- * Expressions that the devices parse but never or not properly run stay
- * invalid: ranges like `5-1`, day of month `0`, empty list elements, `?` in a
- * list and `H(1-100)`.
+ * Stricter than the parser on purpose, because it misreads or never runs these,
+ * or they are likely typos: ranges like `5-1`, `L` in lists of days of week,
+ * day of month `0` (also `0/5`), empty list elements and `?` in a list.
+ * Dates that do not exist, like February 31, are not detected.
  */
+
+// The devices refuse longer expressions
+const MAX_LENGTH = 255
 
 type Field = {
   type: CronFieldType
@@ -114,6 +118,9 @@ const checkHash = (
     max: field.maxHash,
   }
   if (start !== undefined) {
+    if (Number(end) === 0) {
+      return `Range of 'H' in ${field.type} field cannot end with zero.`
+    }
     return (
       checkRange(start, end, hashField) ??
       (step === undefined ? undefined : checkStep(step, field))
@@ -132,7 +139,7 @@ const checkHash = (
     : undefined
 }
 
-const HASH = 'H(?:\\((\\d+)-(\\d+)\\))?'
+const HASH = 'H(?:\\((\\d{1,2})-(\\d{1,2})\\))?'
 
 const checkElement = (element: string, field: Field): string | undefined => {
   const plain = element.match(/^(?:\*|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/)
@@ -146,14 +153,14 @@ const checkElement = (element: string, field: Field): string | undefined => {
     )
   }
 
-  const hash = element.match(new RegExp(`^${HASH}(?:/(\\d+))?$`))
+  const hash = element.match(new RegExp(`^${HASH}(?:/(\\d{1,2}))?$`))
   if (hash) {
     return checkHash(hash, field)
   }
 
   if (isDayField(field)) {
     // Last day with an offset
-    if (/^L(-0*[1-9]\d*)?$/.test(element)) {
+    if (/^L(-(0?[1-9]|[1-9]\d))?$/.test(element)) {
       return undefined
     }
 
@@ -162,7 +169,7 @@ const checkElement = (element: string, field: Field): string | undefined => {
     if (element === 'LW' && suffix === 'W') {
       return undefined
     }
-    const day = element.match(new RegExp(`^(\\d+)${suffix}$`))
+    const day = element.match(suffix === 'W' ? /^(\d+)W$/ : /^(\d)L$/)
     if (day) {
       return checkNumber(day[1], field)
     }
@@ -175,20 +182,15 @@ const checkElement = (element: string, field: Field): string | undefined => {
   return `Element '${element}' of ${field.type} field is invalid.`
 }
 
-// The devices misread a plain `L` in a list and never run a last weekday (`5L`)
-// next to other days
-const isDaysOfWeekList = (elements: string[]) =>
-  elements.length === 1 ||
-  elements.every(element => /.L$/.test(element)) ||
-  !elements.some(element => element.endsWith('L'))
-
 const checkDeviceCron = (
   cronString: string
 ): Err<CronData, string[]> | Valid<CronData, string[]> => {
   const values = cronString.trim().split(/ +/)
   const errors: string[] = []
 
-  if (values.length !== FIELDS.length) {
+  if (cronString.length > MAX_LENGTH) {
+    errors.push(`Expected at most ${MAX_LENGTH} characters.`)
+  } else if (values.length !== FIELDS.length) {
     errors.push(`Expected 6 values, but got ${values.length}.`)
   } else {
     FIELDS.forEach((field, index) => {
@@ -202,10 +204,14 @@ const checkDeviceCron = (
           errors.push(error)
         }
       })
-      if (field.type === 'daysOfWeek' && !isDaysOfWeekList(elements)) {
-        errors.push(
-          "'L' of daysOfWeek field can only be used in lists like '1L,5L'."
-        )
+      // Next to other days, the devices misread a plain `L` and run a last weekday
+      // (`5L`) never or only one of several
+      if (
+        field.type === 'daysOfWeek' &&
+        elements.length > 1 &&
+        elements.some(element => element.endsWith('L'))
+      ) {
+        errors.push("'L' of daysOfWeek field cannot be used in lists.")
       }
     })
 

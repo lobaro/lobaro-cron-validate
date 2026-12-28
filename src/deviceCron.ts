@@ -9,7 +9,6 @@ import { err, Err, valid, Valid } from './result'
  * Stricter than the parser on purpose, because it misreads or never runs these,
  * or they are likely typos: ranges like `5-1`, `L` in lists of days of week,
  * day of month `0` (also `0/5`), empty list elements and `?` in a list.
- * Dates that do not exist, like February 31, are not detected.
  */
 
 // The devices refuse longer expressions
@@ -182,6 +181,40 @@ const checkElement = (element: string, field: Field): string | undefined => {
   return `Element '${element}' of ${field.type} field is invalid.`
 }
 
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+const getMonths = (element: string): number[] => {
+  if (element.startsWith('H')) {
+    // Depends on the device, so the days have to fit the shortest month
+    return [2]
+  }
+  const [range, step] = element.split('/')
+  const [start, end = step ? '12' : start] = range.split('-')
+  const [first, last] = range === '*' ? [1, 12] : [Number(start), Number(end)]
+  return DAYS_IN_MONTH.map((_, index) => index + 1).filter(
+    month =>
+      month >= first &&
+      month <= last &&
+      (month - first) % Number(step ?? 1) === 0
+  )
+}
+
+// Dates like April 31 never occur, the devices fail to find the next run then.
+// Expects valid fields without aliases.
+const hasExistingDate = (daysOfMonth: string, months: string) => {
+  // `*/5` starts with day 5 on the devices. Elements without a number at the
+  // start, like `*`, `H` or `L`, fit every month
+  const firstDay = Math.min(
+    ...daysOfMonth
+      .split(',')
+      .map(day => Number(day.match(/^(?:\*\/)?(\d+)/)?.[1] ?? 1))
+  )
+  return months
+    .split(',')
+    .flatMap(getMonths)
+    .some(month => firstDay <= DAYS_IN_MONTH[month - 1])
+}
+
 const checkDeviceCron = (
   cronString: string
 ): Err<CronData, string[]> | Valid<CronData, string[]> => {
@@ -217,6 +250,12 @@ const checkDeviceCron = (
 
     if (!isBlankDay(values[3]) && !isBlankDay(values[5])) {
       errors.push('Cannot specify both daysOfMonth and daysOfWeek field.')
+    }
+    if (
+      errors.length === 0 &&
+      !hasExistingDate(values[3], replaceAliases(values[4], FIELDS[4]))
+    ) {
+      errors.push('The daysOfMonth do not exist in any of the months.')
     }
   }
 

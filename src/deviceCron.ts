@@ -7,7 +7,7 @@ import { err, Err, valid, Valid } from './result'
  * the options of the other presets.
  *
  * Stricter than the parser on purpose, because it misreads or never runs these,
- * or they are likely typos: ranges like `5-1`, `L` in lists of days of week,
+ * or they are likely typos: ranges like `5-1`, `L` and `5L` in lists of days of week, days from 30 with `H` as month,
  * day of month `0` (also `0/5`), empty list elements and `?` in a list.
  */
 
@@ -244,7 +244,9 @@ const checkDeviceCron = (
         elements.length > 1 &&
         elements.some(element => element.endsWith('L'))
       ) {
-        errors.push("'L' of daysOfWeek field cannot be used in lists.")
+        errors.push(
+          "'L' and last weekdays like '5L' cannot be used in lists of daysOfWeek field."
+        )
       }
     })
 

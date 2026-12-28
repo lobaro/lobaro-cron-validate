@@ -171,11 +171,11 @@ export default [
         maxValue: 31,
       },
       months: {
-        minValue: 0,
-        maxValue: 12, // will be converted from 1-12 to 0-11 internally, 0 is also accepted...
+        minValue: 1,
+        maxValue: 12,
       },
       daysOfWeek: {
-        minValue: 1,
+        minValue: 0,
         maxValue: 7,
       },
       years: {

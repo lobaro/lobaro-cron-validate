@@ -1,0 +1,225 @@
+import type { CronData, CronFieldType } from './index'
+import { err, Err, valid, Valid } from './result'
+
+/**
+ * Checks for the preset `lobaro-device-cron`. They follow the CRON parser of
+ * the devices, a fork of https://github.com/staticlibs/ccronexpr, instead of
+ * the options of the other presets.
+ *
+ * Expressions that the devices parse but never or not properly run stay
+ * invalid: ranges like `5-1`, day of month `0`, empty list elements, `?` in a
+ * list and `H(1-100)`.
+ */
+
+type Field = {
+  type: CronFieldType
+  min: number
+  max: number
+  // Highest value of `H`. Every month has the days up to the 28th, the devices
+  // count exclusively.
+  maxHash: number
+  aliases?: string[]
+}
+
+const FIELDS: Field[] = [
+  { type: 'seconds', min: 0, max: 59, maxHash: 59 },
+  { type: 'minutes', min: 0, max: 59, maxHash: 59 },
+  { type: 'hours', min: 0, max: 23, maxHash: 23 },
+  { type: 'daysOfMonth', min: 1, max: 31, maxHash: 27 },
+  {
+    type: 'months',
+    min: 1,
+    max: 12,
+    maxHash: 12,
+    aliases: [
+      '',
+      'JAN',
+      'FEB',
+      'MAR',
+      'APR',
+      'MAY',
+      'JUN',
+      'JUL',
+      'AUG',
+      'SEP',
+      'OCT',
+      'NOV',
+      'DEC',
+    ],
+  },
+  {
+    type: 'daysOfWeek',
+    min: 0,
+    max: 7,
+    maxHash: 7,
+    aliases: ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
+  },
+]
+
+const isDayField = (field: Field) =>
+  field.type === 'daysOfMonth' || field.type === 'daysOfWeek'
+
+const isBlankDay = (value: string) => value === '*' || value === '?'
+
+// The devices read names in any case, they are not case-insensitive otherwise
+const replaceAliases = (value: string, { aliases }: Field) =>
+  aliases
+    ? value
+        .toUpperCase()
+        .replace(/[A-Z]{3}/g, name =>
+          aliases.includes(name) ? `${aliases.indexOf(name)}` : name
+        )
+    : value
+
+const checkNumber = (value: string, field: Field): string | undefined => {
+  const number = Number(value)
+  if (number < field.min) {
+    return `Number ${number} of ${field.type} field is smaller than lower limit '${field.min}'`
+  }
+  if (number > field.max) {
+    return `Number ${number} of ${field.type} field is bigger than upper limit '${field.max}'`
+  }
+  return undefined
+}
+
+const checkRange = (
+  start: string,
+  end: string,
+  field: Field
+): string | undefined => {
+  if (Number(start) > Number(end)) {
+    return `Lower range end '${start}' is bigger than upper range end '${end}' of ${field.type} field.`
+  }
+  return checkNumber(start, field) ?? checkNumber(end, field)
+}
+
+const checkStep = (step: string, field: Field): string | undefined => {
+  if (Number(step) === 0) {
+    return `Step '${step}' of ${field.type} field cannot be zero.`
+  }
+  return Number(step) > field.max
+    ? `Step '${step}' of ${field.type} field is bigger than the upper limit '${field.max}'.`
+    : undefined
+}
+
+const checkHash = (
+  hash: RegExpMatchArray,
+  field: Field
+): string | undefined => {
+  const [, start, end, step] = hash
+  // Days of week start with 1 for `H`
+  const hashField = {
+    ...field,
+    min: field.type === 'daysOfWeek' ? 1 : field.min,
+    max: field.maxHash,
+  }
+  if (start !== undefined) {
+    return (
+      checkRange(start, end, hashField) ??
+      (step === undefined ? undefined : checkStep(step, field))
+    )
+  }
+  if (step === undefined) {
+    return undefined
+  }
+
+  // `H` is a value below the step then, so there has to be one
+  const maxStep = Math.min(hashField.max + 1, field.max)
+  return Number(step) <= hashField.min || Number(step) > maxStep
+    ? `Step '${step}' of 'H' in ${field.type} field has to be ${
+        hashField.min + 1
+      }-${maxStep}.`
+    : undefined
+}
+
+const HASH = 'H(?:\\((\\d+)-(\\d+)\\))?'
+
+const checkElement = (element: string, field: Field): string | undefined => {
+  const plain = element.match(/^(?:\*|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/)
+  if (plain) {
+    const [, start, end, step] = plain
+    return (
+      (start === undefined
+        ? undefined
+        : checkRange(start, end ?? start, field)) ??
+      (step === undefined ? undefined : checkStep(step, field))
+    )
+  }
+
+  const hash = element.match(new RegExp(`^${HASH}(?:/(\\d+))?$`))
+  if (hash) {
+    return checkHash(hash, field)
+  }
+
+  if (isDayField(field)) {
+    // Last day with an offset
+    if (/^L(-0*[1-9]\d*)?$/.test(element)) {
+      return undefined
+    }
+
+    // Nearest weekday (3W, HW, LW) or last weekday of the month (5L, HL)
+    const suffix = field.type === 'daysOfMonth' ? 'W' : 'L'
+    if (element === 'LW' && suffix === 'W') {
+      return undefined
+    }
+    const day = element.match(new RegExp(`^(\\d+)${suffix}$`))
+    if (day) {
+      return checkNumber(day[1], field)
+    }
+    const hashedDay = element.match(new RegExp(`^${HASH}${suffix}$`))
+    if (hashedDay) {
+      return checkHash(hashedDay, field)
+    }
+  }
+
+  return `Element '${element}' of ${field.type} field is invalid.`
+}
+
+// The devices misread a plain `L` in a list and never run a last weekday (`5L`)
+// next to other days
+const isDaysOfWeekList = (elements: string[]) =>
+  elements.length === 1 ||
+  elements.every(element => /.L$/.test(element)) ||
+  !elements.some(element => element.endsWith('L'))
+
+const checkDeviceCron = (
+  cronString: string
+): Err<CronData, string[]> | Valid<CronData, string[]> => {
+  const values = cronString.trim().split(/ +/)
+  const errors: string[] = []
+
+  if (values.length !== FIELDS.length) {
+    errors.push(`Expected 6 values, but got ${values.length}.`)
+  } else {
+    FIELDS.forEach((field, index) => {
+      if (isDayField(field) && values[index] === '?') {
+        return
+      }
+      const elements = replaceAliases(values[index], field).split(',')
+      elements.forEach(element => {
+        const error = checkElement(element, field)
+        if (error) {
+          errors.push(error)
+        }
+      })
+      if (field.type === 'daysOfWeek' && !isDaysOfWeekList(elements)) {
+        errors.push(
+          "'L' of daysOfWeek field can only be used in lists like '1L,5L'."
+        )
+      }
+    })
+
+    if (!isBlankDay(values[3]) && !isBlankDay(values[5])) {
+      errors.push('Cannot specify both daysOfMonth and daysOfWeek field.')
+    }
+  }
+
+  if (errors.length > 0) {
+    return err(errors.map(error => `${error} (Input cron: '${cronString}')`))
+  }
+
+  const [seconds, minutes, hours, daysOfMonth, months, daysOfWeek] = values
+  return valid({ seconds, minutes, hours, daysOfMonth, months, daysOfWeek })
+}
+
+export default checkDeviceCron

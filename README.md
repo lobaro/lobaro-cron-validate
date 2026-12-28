@@ -13,6 +13,7 @@ to amend whats needed for the Lobaro Crons
 
 ## Lobaro Modifications
 - Support Lobaro CRON validations for `H,L,W`
+- The preset `lobaro-device-cron` has its own check in `src/deviceCron.ts`, which follows the CRON parser of the devices
 - Adding `/lib` to repo and skip release, requires `npm run build` to update compiled files in `/lib`
 
 

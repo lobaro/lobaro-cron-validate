@@ -1,6 +1,11 @@
 # lobaro-cron-validate
 
 ## unreleased
+### Changed
+- The Lobaro Device preset follows the CRON parser of the devices and is checked with its test expressions. Overrides do not apply to this preset anymore
+  - Now valid: steps next to `L` (`1/3,L`), `H` with `W` or `L` (`HW`, `HL`), `0` for Sunday, names as step (`H/MAY`), offsets above 31 (`L-32`), steps bigger than their range
+  - Now invalid: month `0`, `H` ranges and steps the devices reject (`H/29` or `H(1-28)` for days of month, `H(0-0)`), days from 30 with `H` as month, negative steps, numbers like `1e1`, `0x5` or `+1`, ranges of names that do not run as meant (`SAT-SUN`), dates that never occur (`31 4`), expressions with more than 255 characters
+
 ## 1.2.1 (2025-08-20)
 ### Changed
 - Use `commonjs` instead of `module` in package.json to fix import issues

@@ -6,6 +6,7 @@ import checkDaysOfMonth from './fieldCheckers/dayOfMonthChecker'
 import checkMonths from './fieldCheckers/monthChecker'
 import checkDaysOfWeek from './fieldCheckers/dayOfWeekChecker'
 import checkYears from './fieldCheckers/yearChecker'
+import checkDeviceCron from './deviceCron'
 import { validateOptions } from './option'
 import { InputOptions, Options } from './types'
 
@@ -75,6 +76,11 @@ const cron = (
   cronString: string,
   inputOptions: InputOptions = {}
 ): Err<Options | CronData, string[]> | Valid<CronData, string[]> => {
+  // The devices have their own rules, the options don't apply to them
+  if (inputOptions.preset === 'lobaro-device-cron') {
+    return checkDeviceCron(cronString)
+  }
+
   // Validate option
   const optionsResult = validateOptions(inputOptions)
   if (optionsResult.isError()) {
